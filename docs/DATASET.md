@@ -1,0 +1,11 @@
+# Dataset record
+- **Name:** Individual household electric power consumption
+- **Publisher:** UCI Machine Learning Repository (Dua & Graff, 2019)
+- **Canonical record:** https://archive.ics.uci.edu/dataset/235/individual+household+electric+power+consumption
+- **Original download:** https://archive.ics.uci.edu/static/public/235/individual+household+electric+power+consumption.zip
+- **Accessed:** 2026-12-17
+- **License:** UCI record lists CC BY 4.0 (attribution required); retain attribution to the UCI Machine Learning Repository and dataset creators.
+- **Scope:** Measurements from one household in Sceaux, France, between December 2006 and November 2010, at one-minute intervals.
+- **Target:** `Global_active_power` in kilowatts. Hourly arithmetic mean is interpreted as average demand in kW, not energy in kWh.
+- **Preprocessing:** parse day-first Date and Time; `?` treated as missing; sort by time; resample to hourly mean; linear interpolation for gaps up to three hours only; remove remaining missing hourly values. Duplicate timestamps are consolidated by resampling. Model table uses latest 35,000 hourly rows.
+- **Limitations:** one household, old historical period, no weather/tariff/occupancy/holiday covariates. Not representative of a utility or current building. Forecasts are research/demo outputs; recursively predicted horizons have increasing uncertainty.

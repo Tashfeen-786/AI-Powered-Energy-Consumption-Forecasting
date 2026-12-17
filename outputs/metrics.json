@@ -1,0 +1,49 @@
+{
+  "rows_hourly": 34190,
+  "test_rows": 5021,
+  "train_rows": 23426,
+  "validation_rows": 5020,
+  "selected": "Random Forest",
+  "selection": "lowest validation MAE among Random Forest and MLP; final test was not used for selection",
+  "validation_metrics": {
+    "Random Forest": {
+      "MAE_kW": 0.3770572086968891,
+      "RMSE_kW": 0.5460520824098153,
+      "R2": 0.6273198680001781
+    },
+    "MLP Regressor": {
+      "MAE_kW": 0.38565909473816046,
+      "RMSE_kW": 0.5548449397100721,
+      "R2": 0.6152209975269934
+    }
+  },
+  "metrics": [
+    {
+      "model": "Random Forest",
+      "MAE_kW": 0.3274767842471954,
+      "RMSE_kW": 0.4720643570340468,
+      "R2": 0.5528255050389821,
+      "fit_seconds": 7.81,
+      "validation_MAE_kW": 0.3770572086968891
+    },
+    {
+      "model": "MLP Regressor",
+      "MAE_kW": 0.330639753443564,
+      "RMSE_kW": 0.4746548836832597,
+      "R2": 0.5479041593505228,
+      "fit_seconds": 2.88,
+      "validation_MAE_kW": 0.38565909473816046
+    },
+    {
+      "model": "Previous-day baseline",
+      "MAE_kW": 0.5064631137998326,
+      "RMSE_kW": 0.7527361341621598,
+      "R2": -0.1369991310473686,
+      "fit_seconds": 0,
+      "validation_MAE_kW": 0.6647397328812638
+    }
+  ],
+  "start": "2006-12-16 17:00:00",
+  "end": "2010-11-26 21:00:00",
+  "unit": "kW average demand"
+}
