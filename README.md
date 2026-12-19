@@ -61,7 +61,7 @@ Run `python -m unittest discover -s tests -v`. The included report is `docs/TEST
 - Guest-only profile is demonstrative, not an account system. OAuth/email need credential/provider configuration and are not claimed as implemented.
 - Upload endpoint validates/returns a preview summary; it does not save the upload, train a new model, or forecast from it.
 - Baseline/test metrics are specific to this data and rolling-origin evaluation. Recursive horizon accuracy degrades as the horizon grows.
-- No deployment, public GitHub publication, or production security audit is claimed.
+- The hosted service is an educational demo, not a production energy-management system. It has no authentication, live meter integration, grid dispatch, or durable user-data storage. See `docs/RELIABILITY_AUDIT.md` for the runtime hardening scope and limitations.
 
 ## Rebuild model
 Data archive is bundled; extract `household_power_consumption.txt` into `data/`, then run `python src/train.py`. This overwrites the prepared dataset, persisted model, predictions, and metrics.
