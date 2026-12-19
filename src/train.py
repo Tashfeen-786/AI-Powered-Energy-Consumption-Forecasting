@@ -1,48 +1,195 @@
+"""UCI ingestion, chronological model training, and evaluation artifacts."""
 from pathlib import Path
-import pandas as pd, numpy as np, joblib, json, time
+import json
+import time
+
+import joblib
+import numpy as np
+import pandas as pd
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.neural_network import MLPRegressor
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
-ROOT=Path(__file__).resolve().parents[1]
-def load_hourly():
- p=ROOT/'data/household_power_consumption.txt'
- df=pd.read_csv(p,sep=';',na_values='?',usecols=['Date','Time','Global_active_power'],low_memory=False)
- df['timestamp']=pd.to_datetime(df['Date']+' '+df['Time'],dayfirst=True,errors='coerce')
- df['kw']=pd.to_numeric(df['Global_active_power'],errors='coerce')
- s=df.dropna(subset=['timestamp']).set_index('timestamp')['kw'].sort_index().resample('h').mean().interpolate(limit=3).dropna()
- return s.rename('consumption_kw')
-def features(index,series):
- x=pd.DataFrame(index=index); x['hour']=index.hour; x['dow']=index.dayofweek; x['month']=index.month; x['doy']=index.dayofyear
- for col,period in [('hour',24),('dow',7),('month',12)]:
-  x[col+'_sin']=np.sin(2*np.pi*x[col]/period); x[col+'_cos']=np.cos(2*np.pi*x[col]/period)
- for lag in [1,24,168]: x[f'lag_{lag}']=series.reindex(index-pd.Timedelta(hours=lag)).to_numpy()
- return x
+
+from src.features import ROOT, features
+
+
+def load_hourly() -> pd.Series:
+    source = ROOT / "data" / "household_power_consumption.txt"
+    if not source.is_file():
+        raise FileNotFoundError(
+            "Expected data/household_power_consumption.txt. "
+            "Extract it from the bundled UCI archive before training."
+        )
+
+    frame = pd.read_csv(
+        source,
+        sep=";",
+        na_values="?",
+        usecols=["Date", "Time", "Global_active_power"],
+        low_memory=False,
+    )
+    frame["timestamp"] = pd.to_datetime(
+        frame["Date"].astype(str) + " " + frame["Time"].astype(str),
+        dayfirst=True,
+        errors="coerce",
+    )
+    frame["kw"] = pd.to_numeric(frame["Global_active_power"], errors="coerce")
+    hourly = (
+        frame.dropna(subset=["timestamp"])
+        .set_index("timestamp")["kw"]
+        .sort_index()
+        .resample("h")
+        .mean()
+        .interpolate(limit=3)
+        .dropna()
+    )
+    if hourly.empty:
+        raise ValueError("The source dataset did not contain usable hourly observations.")
+    return hourly.rename("consumption_kw")
+
 
 def make_models():
- return {'Random Forest':RandomForestRegressor(n_estimators=100,max_depth=12,min_samples_leaf=3,n_jobs=-1,random_state=42), 'MLP Regressor':make_pipeline(StandardScaler(),MLPRegressor(hidden_layer_sizes=(64,32),early_stopping=True,max_iter=250,random_state=42,learning_rate_init=.001))}
-def score(y,p): return {'MAE_kW':float(mean_absolute_error(y,p)),'RMSE_kW':float(mean_squared_error(y,p)**.5),'R2':float(r2_score(y,p))}
+    return {
+        "Random Forest": RandomForestRegressor(
+            n_estimators=100,
+            max_depth=12,
+            min_samples_leaf=3,
+            n_jobs=-1,
+            random_state=42,
+        ),
+        "MLP Regressor": make_pipeline(
+            StandardScaler(),
+            MLPRegressor(
+                hidden_layer_sizes=(64, 32),
+                early_stopping=True,
+                max_iter=250,
+                random_state=42,
+                learning_rate_init=0.001,
+            ),
+        ),
+    }
+
+
+def score(actual, predicted):
+    return {
+        "MAE_kW": float(mean_absolute_error(actual, predicted)),
+        "RMSE_kW": float(mean_squared_error(actual, predicted) ** 0.5),
+        "R2": float(r2_score(actual, predicted)),
+    }
+
+
 def train():
- s=load_hourly(); s=s.iloc[-min(len(s),35000):]
- idx=s.index[168:]; X=features(idx,s).dropna(); y=s.reindex(X.index)
- n=len(X); a=int(n*.70); b=int(n*.85)
- Xtr,ytr=X.iloc[:a],y.iloc[:a]; Xval,yval=X.iloc[a:b],y.iloc[a:b]; Xte,yte=X.iloc[b:],y.iloc[b:]
- candidates=make_models(); validation={}; fit_times={}
- for name,m in candidates.items():
-  t=time.time(); m.fit(Xtr,ytr); fit_times[name]=time.time()-t
-  validation[name]=score(yval,m.predict(Xval))
- selected=min(validation,key=lambda name:validation[name]['MAE_kW'])
- # Refit all estimators on train+validation, never the final test; final comparisons use test once.
- Xfit,yfit=X.iloc[:b],y.iloc[:b]; final_models=make_models(); rows=[]; fitted={}
- for name,m in final_models.items():
-  t=time.time(); m.fit(Xfit,yfit); fit_times[name]=round(time.time()-t,2)
-  pred=m.predict(Xte); row={'model':name,**score(yte,pred),'fit_seconds':fit_times[name],'validation_MAE_kW':validation[name]['MAE_kW']}; rows.append(row); fitted[name]=m
- base=Xte['lag_24'].to_numpy(); rows.append({'model':'Previous-day baseline',**score(yte,base),'fit_seconds':0,'validation_MAE_kW':float(mean_absolute_error(yval,Xval['lag_24']))})
- joblib.dump({'estimator':fitted[selected],'features':list(X.columns),'model_name':selected,'version':'1.0'},ROOT/'models/forecast.joblib')
- pred=fitted[selected].predict(Xte)
- pd.DataFrame({'timestamp':Xte.index,'actual_kw':yte.values,'predicted_kw':pred}).to_csv(ROOT/'outputs/test_predictions.csv',index=False)
- s.rename_axis('timestamp').to_csv(ROOT/'data/hourly_energy.csv')
- (ROOT/'outputs/metrics.json').write_text(json.dumps({'rows_hourly':len(s),'test_rows':len(Xte),'train_rows':len(Xtr),'validation_rows':len(Xval),'selected':selected,'selection':'lowest validation MAE among Random Forest and MLP; final test was not used for selection','validation_metrics':validation,'metrics':rows,'start':str(s.index.min()),'end':str(s.index.max()),'unit':'kW average demand'},indent=2))
- print((ROOT/'outputs/metrics.json').read_text())
-if __name__=='__main__': train()
+    hourly = load_hourly()
+    hourly = hourly.iloc[-min(len(hourly), 35_000):]
+
+    eligible_index = hourly.index[168:]
+    feature_frame = features(eligible_index, hourly).dropna()
+    target = hourly.reindex(feature_frame.index)
+
+    count = len(feature_frame)
+    train_end = int(count * 0.70)
+    validation_end = int(count * 0.85)
+    if train_end < 1 or validation_end <= train_end or validation_end >= count:
+        raise ValueError("Not enough eligible observations for chronological train/validation/test splits.")
+
+    X_train, y_train = feature_frame.iloc[:train_end], target.iloc[:train_end]
+    X_validation, y_validation = (
+        feature_frame.iloc[train_end:validation_end],
+        target.iloc[train_end:validation_end],
+    )
+    X_test, y_test = feature_frame.iloc[validation_end:], target.iloc[validation_end:]
+
+    validation_metrics = {}
+    fit_times = {}
+    for name, estimator in make_models().items():
+        started = time.perf_counter()
+        estimator.fit(X_train, y_train)
+        fit_times[name] = time.perf_counter() - started
+        validation_metrics[name] = score(y_validation, estimator.predict(X_validation))
+
+    selected = min(
+        validation_metrics,
+        key=lambda name: validation_metrics[name]["MAE_kW"],
+    )
+
+    # Refit candidates on train + validation only; keep the final test untouched.
+    X_fit, y_fit = feature_frame.iloc[:validation_end], target.iloc[:validation_end]
+    final_models = make_models()
+    rows = []
+    fitted = {}
+    for name, estimator in final_models.items():
+        started = time.perf_counter()
+        estimator.fit(X_fit, y_fit)
+        fit_times[name] = round(time.perf_counter() - started, 2)
+        prediction = estimator.predict(X_test)
+        rows.append(
+            {
+                "model": name,
+                **score(y_test, prediction),
+                "fit_seconds": fit_times[name],
+                "validation_MAE_kW": validation_metrics[name]["MAE_kW"],
+            }
+        )
+        fitted[name] = estimator
+
+    baseline = X_test["lag_24"].to_numpy()
+    rows.append(
+        {
+            "model": "Previous-day baseline",
+            **score(y_test, baseline),
+            "fit_seconds": 0,
+            "validation_MAE_kW": float(
+                mean_absolute_error(y_validation, X_validation["lag_24"])
+            ),
+        }
+    )
+
+    (ROOT / "models").mkdir(parents=True, exist_ok=True)
+    (ROOT / "outputs").mkdir(parents=True, exist_ok=True)
+    joblib.dump(
+        {
+            "estimator": fitted[selected],
+            "features": list(feature_frame.columns),
+            "model_name": selected,
+            "version": "1.0",
+        },
+        ROOT / "models" / "forecast.joblib",
+    )
+
+    selected_prediction = fitted[selected].predict(X_test)
+    pd.DataFrame(
+        {
+            "timestamp": X_test.index,
+            "actual_kw": y_test.to_numpy(),
+            "predicted_kw": selected_prediction,
+        }
+    ).to_csv(ROOT / "outputs" / "test_predictions.csv", index=False)
+    hourly.rename_axis("timestamp").to_csv(ROOT / "data" / "hourly_energy.csv")
+
+    result = {
+        "rows_hourly": len(hourly),
+        "test_rows": len(X_test),
+        "train_rows": len(X_train),
+        "validation_rows": len(X_validation),
+        "selected": selected,
+        "selection": (
+            "lowest validation MAE among Random Forest and MLP; "
+            "final test was not used for selection"
+        ),
+        "validation_metrics": validation_metrics,
+        "metrics": rows,
+        "start": str(hourly.index.min()),
+        "end": str(hourly.index.max()),
+        "unit": "kW average demand",
+    }
+    (ROOT / "outputs" / "metrics.json").write_text(
+        json.dumps(result, indent=2),
+        encoding="utf-8",
+    )
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    train()
