@@ -3,5 +3,5 @@ joblib==1.5.1
 numpy==2.3.1
 pandas==2.2.3
 scikit-learn==1.6.1
-scipy==1.15.3
-gunicorn==23.0.0
+scipy==1.17.1
+gunicorn==27.0.1
