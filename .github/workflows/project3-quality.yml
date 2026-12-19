@@ -21,7 +21,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11.11"
+          python-version: "3.11"
           cache: pip
           cache-dependency-path: requirements.txt
 
@@ -30,6 +30,20 @@ jobs:
 
       - name: Compile application and tests
         run: python -m compileall -q app.py src tests
+
+      - name: Validate dashboard JavaScript syntax
+        run: |
+          python - <<'PY'
+          import re
+          from pathlib import Path
+
+          html = Path("web/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL)
+          if not scripts:
+              raise SystemExit("No inline dashboard script was found.")
+          Path("/tmp/project3-dashboard.js").write_text(scripts[-1], encoding="utf-8")
+          PY
+          node --check /tmp/project3-dashboard.js
 
       - name: Run API and regression tests
         run: python -m unittest discover -s tests -v
