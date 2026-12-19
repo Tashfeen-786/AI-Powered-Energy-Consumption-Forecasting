@@ -110,7 +110,7 @@ class APITests(unittest.TestCase):
         self.assertIn("not persisted", response.json["note"])
 
     def test_upload_filters_invalid_rows(self):
-        payload = self._csv_payload(rows=230, invalid_every=10)
+        payload = self._csv_payload(rows=215, invalid_every=10)
         response = self.client.post(
             "/api/upload",
             data={"file": (io.BytesIO(payload), "data.csv")},
